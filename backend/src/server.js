@@ -1,57 +1,59 @@
-import { createServer } from 'http'; // Node's raw HTTP server
-import { Server } from 'socket.io'; // real-time WebSocket layer
-import jwt from 'jsonwebtoken'; // to verify auth tokens
-import app from './app.js'; // your Express app (all the REST routes)
-import connectDB from './config/db.js';
-import { config } from './config/env.js';
-import { initSimulation, startSimulation } from './services/simulationEngine.js';
+import dotenv from "dotenv";
+dotenv.config();
 
-await connectDB();
+import http from "http";
+import jwt from "jsonwebtoken";
+import { Server } from "socket.io";
+import app from "./app.js";
+import connectDB from "./config/db.js";
 
-const httpServer = createServer(app);
+const PORT = process.env.PORT || 5000;
+const httpServer = http.createServer(app);
 
-const allowedOrigins = [config.frontendUrl, 'http://localhost:3000', 'http://localhost:5173'];
+// Socket.IO sends live updates only to the logged-in user's room.
+const allowedOrigins = [
+  process.env.CLIENT_URL || "http://localhost:5173",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173"
+];
 
 const io = new Server(httpServer, {
-  cors: { origin: allowedOrigins, methods: ['GET', 'POST'] },
-  transports: ['websocket', 'polling'],
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST", "PATCH"]
+  },
+  transports: ["websocket", "polling"]
 });
 
-initSimulation(io);
-
-// Authenticate every socket connection via JWT in the handshake before it connects.
 io.use((socket, next) => {
-  const token = socket.handshake.auth?.token;
-  if (!token) return next(new Error('Authentication required'));
   try {
-    socket.user = jwt.verify(token, config.jwtSecret);
+    const token = socket.handshake.auth?.token;
+    if (!token) return next(new Error("Authentication required"));
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    socket.userId = decoded.userId;
     next();
   } catch {
-    next(new Error('Invalid token'));
+    next(new Error("Invalid socket token"));
   }
 });
 
-io.on('connection', (socket) => {
-  console.log('[ws] client connected:', socket.id);
-  socket.on('disconnect', () => console.log('[ws] client disconnected:', socket.id));
+io.on("connection", (socket) => {
+  socket.join(`user:${socket.userId}`);
+  console.log(`Socket connected for user ${socket.userId}`);
 });
 
-const PORT = config.port;
-
-// Free the port cleanly on nodemon restart so EADDRINUSE never occurs
-const shutdown = () => httpServer.close(() => process.exit(0));
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
-
-httpServer.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') {
-    console.error(`[server] Port ${PORT} is already in use — is another instance running?`);
-    process.exit(1);
-  }
-  throw err;
+io.engine.on("connection_error", (error) => {
+  console.error("Socket.IO connection error:", error.message);
 });
 
-httpServer.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-  startSimulation().catch(console.error);
-});
+app.set("io", io);
+
+const startServer = async () => {
+  await connectDB();
+  httpServer.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+    console.log("Socket.IO is ready for live updates");
+  });
+};
+
+startServer();

@@ -1,24 +1,34 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-const UserSchema = new mongoose.Schema(
+const userSchema = new mongoose.Schema(
   {
-    email:        { type: String, required: true, unique: true },
-    passwordHash: { type: String, default: '' },
-    googleId:     { type: String, unique: true, sparse: true },
-    role:         { type: String, required: true, enum: ['admin', 'partner'] },
-    riderId:      { type: mongoose.Schema.Types.ObjectId, ref: 'Rider', default: null },
-    avatarUrl:    { type: String, default: null },
-
-    // Email/password registration is gated behind OTP verification; Google OAuth users are
-    // verified immediately since Google itself proves ownership of the email.
-    isVerified:   { type: Boolean, default: false },
-
-    // Hashed one-time password for registration/reset flows. Never store the raw OTP.
-    otpHash:      { type: String, default: null },
-    otpExpiresAt: { type: Date, default: null },
-    otpPurpose:   { type: String, enum: ['register', 'reset', null], default: null },
+    name: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true
+    },
+    password: {
+      type: String,
+      required: true,
+      minlength: 6,
+      select: false
+    },
+    role: {
+      type: String,
+      enum: ["CUSTOMER", "RIDER", "ADMIN"],
+      default: "CUSTOMER"
+    }
   },
   { timestamps: true }
 );
 
-export default mongoose.model('User', UserSchema);
+const User = mongoose.model("User", userSchema);
+
+export default User;

@@ -1,16 +1,12 @@
-import mongoose from 'mongoose';
-import { config } from './env.js';
+import mongoose from "mongoose";
 
+// Connect the backend to MongoDB.
 const connectDB = async () => {
   try {
-    if (!config.mongoUri) {
-      console.warn('MongoDB URI is not defined. Skipping DB connection.');
-      return;
-    }
-    const conn = await mongoose.connect(config.mongoUri);
-    console.log(`MongoDB Connected: ${conn.connection.host}`);
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log("MongoDB connected");
   } catch (error) {
-    console.error(`Error: ${error.message}`);
+    console.error("MongoDB connection failed:", error.message);
     process.exit(1);
   }
 };

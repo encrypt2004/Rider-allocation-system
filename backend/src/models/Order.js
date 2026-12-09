@@ -1,41 +1,44 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-const OrderSchema = new mongoose.Schema(
+const orderSchema = new mongoose.Schema(
   {
-    restaurantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Restaurant', required: true },
-    restaurantName: { type: String, required: true },
-    restaurantLat: { type: Number, required: true },
-    restaurantLng: { type: Number, required: true },
-    customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true },
-    customerName: { type: String, required: true },
-    customerLat: { type: Number, required: true },
-    customerLng: { type: Number, required: true },
-    assignedRiderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Rider', default: null },
-    status: { type: String, required: true, enum: ['PENDING', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELLED'], default: 'PENDING' },
-    polyline: { type: [{ lat: Number, lng: Number }], default: [] },
-    leg1Duration_s: { type: Number },
-    leg2Duration_s: { type: Number },
-    leg1OriginLat: { type: Number },
-    leg1OriginLng: { type: Number },
-    leg1Coords: { type: [[Number]], default: [] },
-    leg2Coords: { type: [[Number]], default: [] },
-    legStartedAt: { type: Date },
-    progress: { type: Number, default: 0 },
-    queuedAt: { type: Date },
-    allocationScore: { type: Number },
-    assignedAt:      { type: Date },
-    pickedUpAt:      { type: Date },
-    deliveredAt:     { type: Date },
-    cancelledAt:     { type: Date },
+    demoOwner: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
+    orderNumber: { type: String, required: true },
+    customer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Customer",
+      required: true
+    },
+    restaurant: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Restaurant",
+      required: true
+    },
+    rider: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Rider",
+      default: null
+    },
+    status: {
+      type: String,
+      enum: ["PENDING", "ASSIGNED", "PICKED_UP", "DELIVERED", "CANCELLED"],
+      default: "PENDING"
+    },
+    totalAmount: {
+      type: Number,
+      required: true,
+      min: 0
+    },
+    idempotencyKey: {
+      type: String,
+      unique: true,
+      sparse: true
+    },
+    createdAt: { type: Date, default: Date.now }
   },
   { timestamps: true }
 );
 
-OrderSchema.index({ status: 1, createdAt: 1 });
-OrderSchema.index({ assignedRiderId: 1, deliveredAt: 1 });
-// Default Orders view sorts by createdAt desc with no status filter; this index
-// lets Mongo serve the "most recent N" query as a cheap index scan instead of an
-// in-memory sort of the whole collection.
-OrderSchema.index({ createdAt: -1 });
+const Order = mongoose.model("Order", orderSchema);
 
-export default mongoose.model('Order', OrderSchema);
+export default Order;

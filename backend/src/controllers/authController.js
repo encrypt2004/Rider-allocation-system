@@ -1,205 +1,107 @@
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
-import { config } from '../config/env.js';
-import { sendOtpEmail } from '../services/emailService.js';
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import User from "../models/User.js";
 
-const OTP_TTL_MS = 10 * 60 * 1000;
-const RESET_TOKEN_TTL = '10m';
-const SESSION_TOKEN_TTL = '7d';
+const createToken = (userId) => {
+  return jwt.sign({ userId }, process.env.JWT_SECRET, {
+    expiresIn: process.env.JWT_EXPIRES_IN || "7d"
+  });
+};
 
-function _generateOtp() {
-  return String(Math.floor(100000 + Math.random() * 900000));
-}
+// POST /api/auth/register
+export const register = async (req, res) => {
+  try {
+    const { name, email, password } = req.body;
 
-function _signSessionToken(user) {
-  return jwt.sign(
-    { userId: user._id, email: user.email, role: user.role },
-    config.jwtSecret,
-    { expiresIn: SESSION_TOKEN_TTL }
-  );
-}
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: "Name, email and password are required" });
+    }
 
-function _publicUser(user) {
-  return { _id: user._id, email: user.email, role: user.role, avatarUrl: user.avatarUrl ?? null };
-}
+    if (password.length < 6) {
+      return res.status(400).json({ message: "Password must contain at least 6 characters" });
+    }
 
-// POST /api/auth/register — { email, password }
-// Creates an unverified account and emails a 6-digit OTP. If a previous, never-verified signup
-// exists for this email, its password/OTP fields are overwritten in place rather than failing
-// on the unique-email index — an abandoned registration must not permanently block that address.
-export const register = async (req, res, next) => {
+    const existingUser = await User.findOne({ email: email.toLowerCase() });
+
+    if (existingUser) {
+      return res.status(409).json({ message: "Email is already registered" });
+    }
+
+    // Never store a plain-text password in the database.
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    // Public registration can create customers only. Admins/riders are added through controlled flows later.
+    const user = await User.create({
+      name,
+      email,
+      password: hashedPassword,
+      role: "CUSTOMER"
+    });
+
+    const token = createToken(user._id);
+
+    return res.status(201).json({
+      message: "Account created",
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: "Could not register user", error: error.message });
+  }
+};
+
+// POST /api/auth/login
+export const login = async (req, res) => {
   try {
     const { email, password } = req.body;
+
     if (!email || !password) {
-      return res.status(400).json({ success: false, message: 'Email and password are required' });
-    }
-    if (password.length < 8) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters' });
+      return res.status(400).json({ message: "Email and password are required" });
     }
 
-    const existing = await User.findOne({ email });
-    if (existing && existing.isVerified) {
-      return res.status(409).json({ success: false, message: 'An account with this email already exists' });
+    // Password is excluded by default in the User model, so select it explicitly here.
+    const user = await User.findOne({ email: email.toLowerCase() }).select("+password");
+
+    if (!user) {
+      return res.status(401).json({ message: "Invalid email or password" });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
-    const otp = _generateOtp();
-    const otpHash = await bcrypt.hash(otp, 10);
-    const otpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+    const passwordMatches = await bcrypt.compare(password, user.password);
 
-    if (existing) {
-      existing.passwordHash = passwordHash;
-      existing.otpHash = otpHash;
-      existing.otpExpiresAt = otpExpiresAt;
-      existing.otpPurpose = 'register';
-      await existing.save();
-    } else {
-      await User.create({
-        email,
-        passwordHash,
-        role: 'partner',
-        isVerified: false,
-        otpHash,
-        otpExpiresAt,
-        otpPurpose: 'register',
-      });
+    if (!passwordMatches) {
+      return res.status(401).json({ message: "Invalid email or password" });
     }
 
-    await sendOtpEmail(email, otp, 'register');
-    res.status(200).json({ success: true, message: 'Verification code sent to your email' });
-  } catch (err) {
-    next(err);
+    const token = createToken(user._id);
+
+    return res.json({
+      message: "Login successful",
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: "Could not log in", error: error.message });
   }
 };
 
-// POST /api/auth/register/verify-otp — { email, otp }
-export const verifyRegisterOtp = async (req, res, next) => {
-  try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
-      return res.status(400).json({ success: false, message: 'Email and code are required' });
+// GET /api/auth/me
+export const getMe = async (req, res) => {
+  return res.json({
+    user: {
+      id: req.user._id,
+      name: req.user.name,
+      email: req.user.email,
+      role: req.user.role
     }
-
-    const user = await User.findOne({ email });
-    if (!user || !user.otpHash || user.otpPurpose !== 'register') {
-      return res.status(400).json({ success: false, message: 'Invalid or expired code' });
-    }
-    if (user.otpExpiresAt < new Date()) {
-      return res.status(400).json({ success: false, message: 'Code has expired — please register again' });
-    }
-    if (!(await bcrypt.compare(otp, user.otpHash))) {
-      return res.status(400).json({ success: false, message: 'Invalid or expired code' });
-    }
-
-    user.isVerified = true;
-    user.otpHash = null;
-    user.otpExpiresAt = null;
-    user.otpPurpose = null;
-    await user.save();
-
-    const token = _signSessionToken(user);
-    res.json({ success: true, token, user: _publicUser(user) });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// POST /api/auth/forgot-password — { email }
-// Always returns the same generic response whether or not the email is registered, to avoid
-// leaking which emails have accounts.
-export const forgotPassword = async (req, res, next) => {
-  try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ success: false, message: 'Email is required' });
-
-    const genericResponse = {
-      success: true,
-      message: 'If an account exists for that email, a code has been sent',
-    };
-
-    const user = await User.findOne({ email, isVerified: true });
-    if (!user) return res.json(genericResponse);
-
-    const otp = _generateOtp();
-    user.otpHash = await bcrypt.hash(otp, 10);
-    user.otpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
-    user.otpPurpose = 'reset';
-    await user.save();
-
-    await sendOtpEmail(email, otp, 'reset');
-    res.json(genericResponse);
-  } catch (err) {
-    next(err);
-  }
-};
-
-// POST /api/auth/forgot-password/verify-otp — { email, otp }
-// Issues a short-lived reset token rather than allowing the password to be changed directly
-// from this request, closing the gap between "OTP verified" and "password actually changed."
-export const verifyResetOtp = async (req, res, next) => {
-  try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
-      return res.status(400).json({ success: false, message: 'Email and code are required' });
-    }
-
-    const user = await User.findOne({ email });
-    if (!user || !user.otpHash || user.otpPurpose !== 'reset') {
-      return res.status(400).json({ success: false, message: 'Invalid or expired code' });
-    }
-    if (user.otpExpiresAt < new Date()) {
-      return res.status(400).json({ success: false, message: 'Code has expired — please request a new one' });
-    }
-    if (!(await bcrypt.compare(otp, user.otpHash))) {
-      return res.status(400).json({ success: false, message: 'Invalid or expired code' });
-    }
-
-    user.otpHash = null;
-    user.otpExpiresAt = null;
-    user.otpPurpose = null;
-    await user.save();
-
-    const resetToken = jwt.sign(
-      { userId: user._id, purpose: 'reset' },
-      config.jwtSecret,
-      { expiresIn: RESET_TOKEN_TTL }
-    );
-    res.json({ success: true, resetToken });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// POST /api/auth/reset-password — { resetToken, newPassword }
-export const resetPassword = async (req, res, next) => {
-  try {
-    const { resetToken, newPassword } = req.body;
-    if (!resetToken || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Reset token and new password are required' });
-    }
-    if (newPassword.length < 8) {
-      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters' });
-    }
-
-    let decoded;
-    try {
-      decoded = jwt.verify(resetToken, config.jwtSecret);
-    } catch {
-      return res.status(401).json({ success: false, message: 'Reset link has expired — please request a new one' });
-    }
-    if (decoded.purpose !== 'reset') {
-      return res.status(401).json({ success: false, message: 'Invalid reset token' });
-    }
-
-    const user = await User.findById(decoded.userId);
-    if (!user) return res.status(404).json({ success: false, message: 'Account not found' });
-
-    user.passwordHash = await bcrypt.hash(newPassword, 10);
-    await user.save();
-
-    res.json({ success: true, message: 'Password updated — you can now log in' });
-  } catch (err) {
-    next(err);
-  }
+  });
 };

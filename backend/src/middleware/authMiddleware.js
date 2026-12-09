@@ -1,14 +1,29 @@
-import jwt from 'jsonwebtoken';
-import { config } from '../config/env.js';
+import jwt from "jsonwebtoken";
+import User from "../models/User.js";
 
-export const protect = (req, res, next) => {
-  const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer '))
-    return res.status(401).json({ success: false, message: 'Not authorized, no token' });
+// Check the token before allowing access to a protected route.
+const protect = async (req, res, next) => {
   try {
-    req.user = jwt.verify(header.slice(7), config.jwtSecret);
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ message: "Please log in first" });
+    }
+
+    const token = authHeader.split(" ")[1];
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    const user = await User.findById(decoded.userId);
+
+    if (!user) {
+      return res.status(401).json({ message: "User no longer exists" });
+    }
+
+    req.user = user;
     next();
-  } catch {
-    res.status(401).json({ success: false, message: 'Not authorized, token failed' });
+  } catch (error) {
+    return res.status(401).json({ message: "Invalid or expired token" });
   }
 };
+
+export default protect;

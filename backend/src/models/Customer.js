@@ -1,18 +1,23 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-const CustomerSchema = new mongoose.Schema(
+const customerSchema = new mongoose.Schema(
   {
-    name:      { type: String, required: true },
-    phone:     { type: String },
-    address:   { type: String },
-    latitude:  { type: Number, required: true },
-    longitude: { type: Number, required: true },
-    h3Index:   { type: String, required: true },
-    isActive:  { type: Boolean, required: true, default: true },
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      unique: true
+    },
+    phone: String,
+    address: String,
+    location: {
+      lat: Number,
+      lng: Number
+    }
   },
   { timestamps: true }
 );
 
-CustomerSchema.index({ h3Index: 1, isActive: 1 });
+const Customer = mongoose.model("Customer", customerSchema);
 
-export default mongoose.model('Customer', CustomerSchema);
+export default Customer;

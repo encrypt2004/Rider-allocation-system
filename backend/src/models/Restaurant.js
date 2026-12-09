@@ -1,17 +1,19 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-const RestaurantSchema = new mongoose.Schema(
+const restaurantSchema = new mongoose.Schema(
   {
-    name:      { type: String, required: true },
-    phone:     { type: String },
-    latitude:  { type: Number, required: true },
-    longitude: { type: Number, required: true },
-    h3Index:   { type: String, required: true },
-    isActive:  { type: Boolean, required: true, default: true },
+    demoOwner: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
+    name: { type: String, required: true, trim: true },
+    address: String,
+    location: {
+      lat: { type: Number, required: true },
+      lng: { type: Number, required: true }
+    },
+    isOpen: { type: Boolean, default: true }
   },
   { timestamps: true }
 );
 
-RestaurantSchema.index({ h3Index: 1, isActive: 1 });
+const Restaurant = mongoose.model("Restaurant", restaurantSchema);
 
-export default mongoose.model('Restaurant', RestaurantSchema);
+export default Restaurant;
