@@ -138,12 +138,17 @@ function Dashboard() {
     });
 
     socket.on("connect", () => {
+      // The server simulation is always running, so being connected is the
+      // only thing that decides whether this screen is live.
+      setRunning(true);
       setActivity((items) => ["Live updates connected.", ...items].slice(0, 5));
     });
 
     socket.on("dashboard:update", (dashboard) => {
       setRiders(dashboard.riders || []);
       setOrders(dashboard.orders || []);
+      // Each update is one server tick, so count them here.
+      setTick((value) => value + 1);
     });
 
     socket.on("connect_error", (error) => {
@@ -151,6 +156,7 @@ function Dashboard() {
     });
 
     socket.on("disconnect", (reason) => {
+      setRunning(false);
       if (reason !== "io client disconnect") {
         setActivity((items) => [`Live updates disconnected: ${reason}`, ...items].slice(0, 5));
       }
@@ -158,19 +164,6 @@ function Dashboard() {
 
     return () => socket.disconnect();
   }, [user]);
-
-  useEffect(() => {
-    if (!running) return undefined;
-    // The backend now moves riders, auto-advances arrived orders, times
-    // out stale orders, and allocates pending ones by itself, every
-    // second, pushing the result over the socket. This timer just keeps
-    // the on-screen tick counter moving while "running" is true; it no
-    // longer calls the backend.
-    const timer = window.setInterval(() => {
-      setTick((value) => value + 1);
-    }, 1100);
-    return () => window.clearInterval(timer);
-  }, [running]);
 
   const availableCount = riders.filter((r) => r.status === "Available").length;
   const activeCount = riders.filter((r) => ["Assigned", "Delivering", "Picked up"].includes(r.status)).length;
@@ -296,7 +289,8 @@ function Dashboard() {
   };
 
   const resetSimulation = async () => {
-    setRunning(false);
+    // Only the tick counter resets here. The socket stays connected and the
+    // server keeps ticking, so the live badge must not be switched off.
     setTick(0);
     try {
       await api.post("/demo/reset");
@@ -326,21 +320,21 @@ function Dashboard() {
       <section className="content">
         <div className="page-heading">
           <div><p className="eyebrow">OPERATIONS OVERVIEW</p><h1>Rider allocation dashboard</h1><p className="muted">Monitor riders, orders and the allocation demo in one place.</p></div>
-          <span className={running ? "live-pill live" : "live-pill"}><i />{running ? "Simulation running" : "Simulation paused"}</span>
+          <span className={running ? "live-pill live" : "live-pill"}><i />{running ? "Server simulation live" : "Disconnected from server"}</span>
         </div>
 
         <div className="stats-grid">
           <article className="stat-card"><span>Available riders</span><strong>{availableCount}</strong><small>Ready for allocation</small></article>
           <article className="stat-card"><span>Active deliveries</span><strong>{activeCount}</strong><small>Assigned or picked up</small></article>
           <article className="stat-card"><span>Waiting orders</span><strong>{waitingCount}</strong><small>Need a rider</small></article>
-          <article className="stat-card"><span>Simulation ticks</span><strong>{tick}</strong><small>Movement updates</small></article>
+          <article className="stat-card"><span>Simulation ticks</span><strong>{tick}</strong><small>Server updates received</small></article>
         </div>
 
         <div className="main-grid">
           <section className="surface map-panel">
             <div className="section-heading"><div><h2>Live rider map</h2><p className="muted">Real Mapbox streets · simulated rider coordinates</p></div><span className="map-tag">DEMO MAP</span></div>
             <MapboxMap riders={riders} restaurants={restaurants} />
-            <div className="simulation-bar"><div><strong>Simulation controls</strong><small>Move simulated riders across the live map.</small></div><div className="control-buttons"><button className="primary-button compact" onClick={() => setRunning((value) => !value)}>{running ? "Pause" : "Start simulation"}</button><button className="secondary-button compact" onClick={resetSimulation}>Reset</button></div></div>
+            <div className="simulation-bar"><div><strong>Simulation controls</strong><small>The server moves riders and allocates orders every second on its own.</small></div><div className="control-buttons"><button className="secondary-button compact" onClick={resetSimulation}>Reset</button></div></div>
           </section>
 
           <section className="surface allocation-panel">
