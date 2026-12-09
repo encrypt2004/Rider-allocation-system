@@ -161,17 +161,13 @@ function Dashboard() {
 
   useEffect(() => {
     if (!running) return undefined;
-    const timer = window.setInterval(async () => {
-      try {
-        await api.post("/demo/simulation/tick");
-        setTick((value) => value + 1);
-      } catch (error) {
-        setRunning(false);
-        setActivity((items) => [
-          error.response?.data?.message || "Live simulation stopped because the backend could not update rider locations.",
-          ...items
-        ].slice(0, 5));
-      }
+    // The backend now moves riders, auto-advances arrived orders, times
+    // out stale orders, and allocates pending ones by itself, every
+    // second, pushing the result over the socket. This timer just keeps
+    // the on-screen tick counter moving while "running" is true; it no
+    // longer calls the backend.
+    const timer = window.setInterval(() => {
+      setTick((value) => value + 1);
     }, 1100);
     return () => window.clearInterval(timer);
   }, [running]);

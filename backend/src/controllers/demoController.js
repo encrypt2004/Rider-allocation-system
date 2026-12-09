@@ -6,6 +6,7 @@ import Customer from "../models/Customer.js";
 import Order from "../models/Order.js";
 import { ensureOrderNumberIntegrity } from "../services/orderNumberService.js";
 import { allocateNextOrder } from "../services/allocationService.js";
+import { markOwnerActive } from "../services/simulationTickService.js";
 
 const demoRiders = [
   { code: "R-01", name: "Aarav", lat: 23.3448, lng: 85.3090, rating: 4.9, status: "IDLE", recentDeliveries: 2 },
@@ -24,6 +25,9 @@ const demoRestaurants = [
 export const setupDemo = async (req, res) => {
   try {
     const ownerId = req.user._id;
+    // Tell the server-side simulation clock to start ticking for this
+    // owner, so riders move and orders get allocated without any button.
+    markOwnerActive(ownerId);
     const passwordHash = await bcrypt.hash("RiderFlowDemo123!", 10);
 
     for (const [index, data] of demoRiders.entries()) {
@@ -157,8 +161,19 @@ const emitDashboard = async (req) => {
   return dashboard;
 };
 
+// Build a dashboard snapshot without an HTTP request in hand. The
+// server-side simulation tick uses this to broadcast an update on its own,
+// every second, instead of waiting for the browser to call an endpoint.
+export const buildDashboardForTick = async (ownerId) => {
+  const owner = await User.findById(ownerId);
+  return buildDashboard(ownerId, owner?.name || "Customer");
+};
+
 export const getDemoDashboard = async (req, res) => {
   try {
+    // Also mark the owner active here, in case the page was reloaded and
+    // this request reaches the server before a fresh /setup call does.
+    markOwnerActive(req.user._id);
     const dashboard = await buildDashboard(req.user._id, req.user.name);
     return res.json(dashboard);
   } catch (error) {

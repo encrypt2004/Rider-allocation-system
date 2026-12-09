@@ -6,6 +6,8 @@ import jwt from "jsonwebtoken";
 import { Server } from "socket.io";
 import app from "./app.js";
 import connectDB from "./config/db.js";
+import { startSimulationTick } from "./services/simulationTickService.js";
+import { buildDashboardForTick } from "./controllers/demoController.js";
 
 const PORT = process.env.PORT || 5000;
 const httpServer = http.createServer(app);
@@ -50,9 +52,13 @@ app.set("io", io);
 
 const startServer = async () => {
   await connectDB();
+  // Start the server-side simulation clock once the database is connected,
+  // so riders move and orders get allocated every second on their own.
+  startSimulationTick(io, buildDashboardForTick);
   httpServer.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
     console.log("Socket.IO is ready for live updates");
+    console.log("Server-side simulation tick is running every 1 second");
   });
 };
 
